@@ -851,8 +851,12 @@ impl Runner<'_> {
             return false;
         }
         let Some(f) = self.w.dev.focus.filter(|f| self.active.contains(f)) else { return false };
-        self.w.dev.key = Some(code);
-        self.push_back(Cmd::Fire { owner: f, ev: event::KEY_PRESS });
+        if self.w.rules.h2420_queued_keys {
+            self.push_back(Cmd::Key { owner: f, code });
+        } else {
+            self.w.dev.key = Some(code);
+            self.push_back(Cmd::Fire { owner: f, ev: event::KEY_PRESS });
+        }
         true
     }
 

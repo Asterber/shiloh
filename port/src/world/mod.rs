@@ -1081,6 +1081,11 @@ pub struct Rules {
     /// H896 (replay only; `traces/fo-115.jsonl` 168.24–176.83): the traced key events (key_in) give the KeyPress
     /// procedures their key code
     pub h896_replay_keys: bool,
+    /// H2420 (not traced on the original; from H867 and port behaviour): each queued key press keeps its own key. A typed
+    /// '-' / '.' / ',' is two key events (H867); with one shared key both read the second one, so a field that keeps
+    /// the character shows it twice, and letters typed within one tick all read the last letter. Prediction: one '-'
+    /// key press adds one '-' to a typed field.
+    pub h2420_queued_keys: bool,
     /// H1060 (static FUN_00493090 — every player of the app's player list removed when the SwapDisc object
     /// runs; bug report "the warehouse music kept playing at the Crime Lab"): a travel removes the played
     /// (non-looping) players of the media FIFO too, not only the looping ones — their AssetRef's Deactivation as for a
@@ -1521,6 +1526,7 @@ impl Rules {
             h894_dim_once: true,
             h895_game_end_no_start: true,
             h896_replay_keys: true,
+            h2420_queued_keys: true,
             h1040_lbox_tint: true,
             h1420_binoc_view_swap: true,
         }
