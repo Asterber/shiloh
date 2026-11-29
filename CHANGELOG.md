@@ -2,6 +2,11 @@
 
 Each release has a section `## X.Y.Z`; `tools/release/release.sh` takes the release notes from it.
 
+## 0.3.5
+
+- Desktop releases now include RecompLauncher support: set up Shiloh from your own DVD, installed game
+  folder or seven-CD set, change settings in the launcher, and back up saves made when playing through it.
+
 ## 0.3.4
 
 - Controller support: Xbox and PlayStation pads and the Steam Deck work in the window and in the browser. The left

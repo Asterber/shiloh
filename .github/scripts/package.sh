@@ -167,6 +167,7 @@ fi
 
 build_web "$STAGE/web"
 docs "$STAGE"
+cp "$ROOT/port/recomplauncher.json" "$STAGE/"
 crate_licenses "$ROOT/port" "$1" sdl-bundled "$STAGE/THIRD-PARTY-CRATES.txt"
 "$STAGE/xf-serve$EXE" --licenses > /dev/null
 case "$1" in

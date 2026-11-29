@@ -1,0 +1,129 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Shiloh",
+  "repo": "Asterber/shiloh",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "DVD image, installed game folder, or Disc 1 of a seven-CD set (add Discs 2–7 under Add-ons)",
+      "role": "game",
+      "formats": [
+        { "type": "file", "extensions": ["iso", "mdf", "bin", "img"] },
+        { "type": "folder" }
+      ],
+      "check": { "file": "XFiles.hdb" }
+    },
+    {
+      "id": "disc2",
+      "label": "Disc 2 (required for seven-CD editions)",
+      "role": "disc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
+    },
+    {
+      "id": "disc3",
+      "label": "Disc 3 (required for seven-CD editions)",
+      "role": "disc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
+    },
+    {
+      "id": "disc4",
+      "label": "Disc 4 (required for seven-CD editions)",
+      "role": "disc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
+    },
+    {
+      "id": "disc5",
+      "label": "Disc 5 (required for seven-CD editions)",
+      "role": "disc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
+    },
+    {
+      "id": "disc6",
+      "label": "Disc 6 (required for seven-CD editions)",
+      "role": "disc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
+    },
+    {
+      "id": "disc7",
+      "label": "Disc 7 (required for seven-CD editions)",
+      "role": "disc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
+    }
+  ],
+  "start": {
+    "program": ["xf.exe", "xf"],
+    "args": [
+      "--data", "{input:game}",
+      "{input:disc2}", "{input:disc3}", "{input:disc4}",
+      "{input:disc5}", "{input:disc6}", "{input:disc7}",
+      "--config", "recompdata/settings.txt",
+      "--saves", "recompdata/saves",
+      "--cache", "recompdata/cache"
+    ]
+  },
+  "config": [{ "format": "ini", "file": [{ "path": "{data}/settings.txt" }] }],
+  "settings": [
+    {
+      "id": "scale",
+      "label": "Scaling",
+      "choices": [
+        { "label": "Smooth (FSR)", "set": { "scale": "fsr" } },
+        { "label": "Smooth (linear)", "set": { "scale": "linear" } },
+        { "label": "Pixelated", "set": { "scale": "nearest" } }
+      ],
+      "defaults": { "scale": "fsr" }
+    },
+    {
+      "id": "window",
+      "label": "Window size",
+      "choices": [
+        { "label": "1× (640×480)", "set": { "window": "1" } },
+        { "label": "2× (1280×960)", "set": { "window": "2" } },
+        { "label": "3× (1920×1440)", "set": { "window": "3" } }
+      ],
+      "defaults": { "window": "2" }
+    },
+    {
+      "id": "fullscreen",
+      "label": "Full screen",
+      "choices": [
+        { "label": "Off", "set": { "fullscreen": "off" } },
+        { "label": "On", "set": { "fullscreen": "on" } }
+      ],
+      "defaults": { "fullscreen": "off" }
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "slider": { "key": "volume", "min": 0, "max": 100, "step": 5, "format": "%d" },
+      "defaults": { "volume": "100" }
+    },
+    {
+      "id": "captions",
+      "label": "Subtitles",
+      "choices": [
+        { "label": "As the game", "set": { "captions": "game" } },
+        { "label": "On", "set": { "captions": "on" } },
+        { "label": "Off", "set": { "captions": "off" } }
+      ],
+      "defaults": { "captions": "game" }
+    },
+    {
+      "id": "pad",
+      "label": "Controller pointer",
+      "choices": [
+        { "label": "Free pointer", "set": { "pad": "free" } },
+        { "label": "Centred pointer (PS1)", "set": { "pad": "centred" } }
+      ],
+      "defaults": { "pad": "free" }
+    }
+  ],
+  "saves": ["{data}/saves"]
+}

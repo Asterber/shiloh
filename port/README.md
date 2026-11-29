@@ -46,6 +46,18 @@ menu screen, the settings) the port draws an arrow for the pad. In the browser t
 too (up / down: the next control, left / right: its value, A: a button, B / Start / Back: close). Firefox on macOS sees a DualShock 4 over
 Bluetooth but gets no input from it (the buttons and sticks stay at rest; Chrome works, as does the window).
 
+## RecompLauncher (desktop)
+
+In Easy Setup, choose your DVD image (`.iso`, `.mdf`, `.bin` or `.img`) or the installed folder containing
+`XFiles.hdb`. For a seven-CD edition, choose Disc 1 first, then add Discs 2–7 under **Add-ons**. The launcher
+cannot require those extra discs only for CD editions; select all seven before playing, or later scenes may be missing.
+Keep the selected files in place: Shiloh reads them at play time.
+
+Launcher play keeps settings in `recompdata/settings.txt` and backs up saves from `recompdata/saves/` inside the
+launcher installation. Ordinary `xf` launches still use their usual settings and saves. To bring over existing
+saves, close the game, back up both sets, then copy `slots.txt` and its `.x` files together from the old save
+folder into `recompdata/saves/`. This replaces any existing slot list there; nothing is migrated automatically.
+
 ## Music in QDMC format (one-time step, needs ffmpeg)
 
 14 files of the game hold their sound as QDesign Music ('QDMC'), which the port does not decode itself: the New Game
