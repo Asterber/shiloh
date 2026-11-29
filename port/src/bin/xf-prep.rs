@@ -54,6 +54,27 @@ fn files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// A movie's bytes in the system's temp dir, removed on drop (a file, not a pipe: ffmpeg seeks to the movie header, which
+/// may come last).
+struct TempCopy(PathBuf);
+
+impl TempCopy {
+    fn new(bytes: &[u8]) -> TempCopy {
+        let p = std::env::temp_dir().join(format!("xf-prep-{}.mov", std::process::id()));
+        std::fs::write(&p, bytes).unwrap_or_else(|e| {
+            let _ = std::fs::remove_file(&p);
+            die(&format!("{}: {e}", p.display()))
+        });
+        TempCopy(p)
+    }
+}
+
+impl Drop for TempCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// `p` with its longest existing prefix canonicalized (symlinks resolved), the rest appended as given.
 fn resolved(p: &Path) -> PathBuf {
     let p = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
@@ -156,13 +177,22 @@ fn main() {
             println!("{rel:<16} cached");
             continue;
         }
+        // a file of a mounted data set (a disc folder, disc images) has no path ffmpeg can open: give it a copy
+        let copy = xf::vfs::find(&f).map(|_| TempCopy::new(&bytes));
         let out = Command::new(&ffmpeg)
             .args(["-nostdin", "-v", "error", "-ignore_editlist", "1", "-i"])
-            .arg(&f)
+            .arg(copy.as_ref().map_or(f.as_path(), |c| c.0.as_path()))
             .args(["-map", "0:a:0", "-f", "s16le", "-c:a", "pcm_s16le", "-"])
             .stdin(Stdio::null())
             .output()
-            .unwrap_or_else(|e| die(&format!("{}: {e}", ffmpeg.display())));
+            .unwrap_or_else(|e| {
+                // (`die` ends the program: nothing is dropped)
+                if let Some(c) = &copy {
+                    let _ = std::fs::remove_file(&c.0);
+                }
+                die(&format!("{}: {e}", ffmpeg.display()))
+            });
+        drop(copy);
         if !out.status.success() || out.stdout.is_empty() {
             failed += 1;
             println!("{rel:<16} FAILED: {}", String::from_utf8_lossy(&out.stderr).trim());
