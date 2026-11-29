@@ -1238,6 +1238,25 @@ fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args,
                 Event::ControllerButtonUp { .. } => continue,
                 _ => {}
             }
+            // port feature: a held menu / settings / toggle key acts once (its auto-repeat reaches neither the port nor
+            // the game's menu)
+            if let Event::KeyDown {
+                keycode:
+                    Some(
+                        Keycode::Escape
+                        | Keycode::F1
+                        | Keycode::F2
+                        | Keycode::F3
+                        | Keycode::F4
+                        | Keycode::F10
+                        | Keycode::F11,
+                    ),
+                repeat: true,
+                ..
+            } = e
+            {
+                continue;
+            }
             // the settings screen (H1751) takes every input while it shows
             if ui.open {
                 match e {
