@@ -2,6 +2,11 @@
 
 Each release has a section `## X.Y.Z`; `tools/release/release.sh` takes the release notes from it.
 
+## 0.3.6
+
+- Fast typing no longer repeats the last key in save names, and pressing `-` once no longer enters `--` (#5, Alexbeav).
+- On desktop, holding Esc, F1–F4, F10 or F11 now acts only once per press (#8, Alexbeav).
+
 ## 0.3.5
 
 - Desktop releases now include RecompLauncher support: set up Shiloh from your own DVD, installed game
