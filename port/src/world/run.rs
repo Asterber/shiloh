@@ -39,6 +39,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 pub enum Cmd {
     Action(Msg),
     Fire { owner: u32, ev: u8 },
+    /// HYPOTHESIS H2420: a key press on the focused item, with its own key (read when the command is dispatched)
+    Key { owner: u32, code: u32 },
     /// several fires in one command (old View's Deactivation + its background's, A1)
     Fires(Vec<(u32, u8)>),
     /// Activation of a transition's new View: command type 0 on the View object (kind 4, C28)
@@ -484,6 +486,10 @@ impl<'a> Runner<'a> {
                 }
             }
             Cmd::Fire { owner, ev } => self.fire(owner, ev),
+            Cmd::Key { owner, code } => {
+                self.w.dev.key = Some(code);
+                self.fire(owner, event::KEY_PRESS);
+            }
             Cmd::Fires(v) => {
                 for (i, (o, e)) in v.into_iter().enumerate() {
                     if i > 0 && e == event::DEACTIVATION && self.w.rules.h124_deact_own_dispatch {
