@@ -3,8 +3,7 @@
 //! (FSR: MIT, `shaders/LICENSE-FSR.txt`).
 //!
 //! The caller owns the context (SDL here) and loads the function pointers with [`load`] before [`Upscaler::new`].
-//! Every method needs that context current. The pass order leaves room for a later full-resolution overlay (an RGBA
-//! texture blended into the rect after RCAS / the blit) without changing the passes.
+//! Every method needs that context current. The optional cursor overlay follows RCAS / the blit.
 use super::{letterbox, Rect};
 use gl::types::{GLchar, GLenum, GLint, GLsizei, GLuint};
 use std::ffi::{c_void, CString};
@@ -135,6 +134,9 @@ pub struct Upscaler {
     vao: GLuint,
     /// the picture (RGB8)
     src: GLuint,
+    cursor: GLuint,
+    cursor_size: (usize, usize),
+    rgba: Vec<[u8; 4]>,
     /// EASU output (RGB10_A2), resized to the letterbox rect on demand
     mid: GLuint,
     mid_size: (i32, i32),
@@ -178,7 +180,13 @@ impl Upscaler {
             if e != gl::NO_ERROR {
                 return Err(format!("GL error {e:#x} at setup"));
             }
-            Ok(Upscaler { src_w, src_h, easu, rcas, blit, vao, src, mid, mid_size: (0, 0), mid_fbo, sharpness: 0.2 })
+            let cursor = texture();
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST as GLint);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST as GLint);
+            Ok(Upscaler {
+                src_w, src_h, easu, rcas, blit, vao, src, mid, mid_size: (0, 0), mid_fbo, sharpness: 0.2,
+                cursor, cursor_size: (0, 0), rgba: Vec::new(),
+            })
         }
     }
 
@@ -251,9 +259,63 @@ impl Upscaler {
                 gl::Uniform2f(self.blit.loc("size"), r.w as f32, r.h as f32);
                 gl::DrawArrays(gl::TRIANGLES, 0, 3);
             }
-            // (a later full-resolution overlay would be blended into the rect here)
         }
         r
+    }
+
+    /// Call immediately after `draw`, with its rect and a top-down drawable pixel position.
+    pub fn draw_cursor(&mut self, r: Rect, height: u32, at: (i32, i32), sprite: crate::front::cursor::Sprite<'_>) {
+        use crate::front::cursor::Sprite;
+        if r.w <= 0 || r.h <= 0 {
+            return;
+        }
+        self.rgba.clear();
+        let (w, h, hot, blend) = match sprite {
+            Sprite::Game(p, hot) => {
+                self.rgba.extend(p.rgb.chunks_exact(3).enumerate().map(|(i, rgb)| {
+                    let a = if rgb == crate::front::KEY { 0 } else { p.alpha.as_ref().map_or(255, |a| a[i]) };
+                    [rgb[0], rgb[1], rgb[2], a]
+                }));
+                (p.width, p.height, hot, gl::SRC_ALPHA)
+            }
+            Sprite::Win(c) => {
+                // XOR * (1 - dst) + (AND != XOR) * dst gives transparent, invert, black or white.
+                self.rgba.extend(c.and.iter().zip(&c.xor).map(|(&and, &xor)| {
+                    let v = if xor { 255 } else { 0 };
+                    [v, v, v, if and == xor { 255 } else { 0 }]
+                }));
+                (c.width, c.height, [c.hot.0, c.hot.1], gl::ONE_MINUS_DST_COLOR)
+            }
+        };
+        assert_eq!(self.rgba.len(), w.checked_mul(h).unwrap());
+        let sx = r.w as f32 / self.src_w as f32;
+        let sy = r.h as f32 / self.src_h as f32;
+        let x = at.0 - (hot[0] as f32 * sx).round() as i32;
+        let y = at.1 - (hot[1] as f32 * sy).round() as i32;
+        let dw = (w as f32 * sx).round() as i32;
+        let dh = (h as f32 * sy).round() as i32;
+        unsafe {
+            gl::BindTexture(gl::TEXTURE_2D, self.cursor);
+            let data = self.rgba.as_ptr().cast();
+            if self.cursor_size != (w, h) {
+                gl::TexImage2D(gl::TEXTURE_2D, 0, gl::RGBA8 as GLint, w as i32, h as i32, 0, gl::RGBA, gl::UNSIGNED_BYTE, data);
+                self.cursor_size = (w, h);
+            } else {
+                gl::TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, w as i32, h as i32, gl::RGBA, gl::UNSIGNED_BYTE, data);
+            }
+            let gy = height as i32 - y - dh;
+            gl::Viewport(x, gy, dw, dh);
+            gl::Enable(gl::SCISSOR_TEST);
+            gl::Scissor(r.x, height as i32 - r.y - r.h, r.w, r.h);
+            gl::Enable(gl::BLEND);
+            gl::BlendFunc(blend, gl::ONE_MINUS_SRC_ALPHA);
+            gl::UseProgram(self.blit.id);
+            gl::Uniform2f(self.blit.loc("origin"), x as f32, gy as f32);
+            gl::Uniform2f(self.blit.loc("size"), dw as f32, dh as f32);
+            gl::DrawArrays(gl::TRIANGLES, 0, 3);
+            gl::Disable(gl::BLEND);
+            gl::Disable(gl::SCISSOR_TEST);
+        }
     }
 
     unsafe fn ensure_mid(&mut self, w: i32, h: i32) {
@@ -282,7 +344,7 @@ impl Drop for Upscaler {
     fn drop(&mut self) {
         unsafe {
             gl::DeleteFramebuffers(1, &self.mid_fbo);
-            gl::DeleteTextures(2, [self.src, self.mid].as_ptr());
+            gl::DeleteTextures(3, [self.src, self.mid, self.cursor].as_ptr());
             gl::DeleteVertexArrays(1, &self.vao);
         }
     }

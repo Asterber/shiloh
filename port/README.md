@@ -13,7 +13,8 @@ fonts exist only inside its `Setup.exe`: the port reads them out of the installe
 (`src/gentee.rs`, `src/ppmd.rs`; no extraction, no cache). The same applies to `xf-serve` and `xf-prep`.
 
 **Settings:** F10 in the window (or "Port settings" under Quit on the game's menu screen) opens the port's settings
-screen over the paused game: scaling (with a pixelated / smooth preview of the current picture), window size, full
+screen over the paused game: scaling (with a pixelated / smooth preview of the current picture), cursor
+(OpenGL: sharp after scaling by default, or original inside the picture), window size, full
 screen, volume, subtitles, subtitle language, game language, long timers, hotspots, pause when minimised — mouse-driven,
 each with its hotkey (F1 / F2 / F3 / F11). They are kept in `~/Library/Application Support/xf-port/settings.txt`
 (macOS), `~/.config/xf-port/settings.txt` (Linux), `%APPDATA%\xf-port\settings.txt` (Windows), or `XF_CONFIG` /

@@ -95,6 +95,9 @@ it), `xf-prep` (the one-time music conversion), and the license files.
 
 **Windows: just drag your disc image (`.iso` / `.mdf`) or game folder onto `xf.exe`.**
 
+Starting `xf.exe` from Explorer opens only the game window. The latest launch log is
+`%LOCALAPPDATA%\xf\shiloh.log`. RecompLauncher keeps its own log.
+
 Starting the game:
 
 1. Unpack the archive and double-click `xf` (`xf.exe` on Windows). The first time, it asks for your copy of the
@@ -168,6 +171,7 @@ game to other people.
 English subtitles, the English game language, the settings file and all options: [port/README.md](port/README.md)
 and [port/web/README.md](port/web/README.md). Keys: Esc opens the game's menu (save / load), F1 hotspots, F3
 captions, F4 game language, F10 settings, F11 full screen.
+In the OpenGL window, F10 → Cursor switches between sharp (drawn after scaling, default) and original (scaled with the picture).
 
 ## Working on Shiloh
 

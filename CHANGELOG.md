@@ -2,6 +2,14 @@
 
 Each release has a section `## X.Y.Z`; `tools/release/release.sh` takes the release notes from it.
 
+## 0.3.7
+
+- Windows: launching `xf.exe` from Explorer no longer opens a console. The latest log is in `%LOCALAPPDATA%\xf\shiloh.log`.
+- RecompLauncher now knows Shiloh uses OpenGL, so it can select the right ReShade driver on Windows.
+- Restored the opening credits in the Seattle Field Office. Shift+Alt+J stops them (#11, reported by mvepoint).
+- The OpenGL cursor stays sharp when the picture is enlarged. F10 → Cursor → Original restores the previous look.
+  Removed the extra 10 ms wait after vsync on desktop (#12, reported by mvepoint).
+
 ## 0.3.6
 
 - Fast typing no longer repeats the last key in save names, and pressing `-` once no longer enters `--` (#5, Alexbeav).

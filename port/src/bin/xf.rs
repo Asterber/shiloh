@@ -78,6 +78,11 @@
 //! the picture keeps its 4:3 aspect (black bars; clicks on the bars go nowhere). Without OpenGL 3.3 the window falls
 //! back to the SDL renderer (linear only). `--trace` takes from a trace of the original the inputs the core cannot produce yet: values of
 //! conditions on system values; in headless mode also the user's clicks, timers and registrations (front::trace_route).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(windows)]
+#[path = "xf/windows.rs"]
+mod windows;
 use std::path::{Path, PathBuf};
 
 // The statically linked SDL2 (feature `sdl-bundled`, the release builds) reads the registry on Windows; the sdl2-sys
@@ -332,8 +337,7 @@ fn die(m: &str) -> ! {
     std::process::exit(2)
 }
 
-/// Started by a player (a double-click or a drop: no flags, or Windows made the console for us): errors also show
-/// in a message box — the console, if any, may close with the program.
+/// A double-click, drop or Windows launch without a terminal: also show errors in a message box.
 static PLAYER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn error_box(m: &str) {
@@ -349,9 +353,8 @@ fn find_data(a: &mut Args) {
     use xf::locate::{Origin, Search};
     let headless = a.frames.is_some() || a.dump.is_some();
     let all_paths = std::env::args().skip(1).all(|x| !x.starts_with('-') || x.starts_with("-psn_"));
-    if !headless && (all_paths || xf::locate::own_console()) {
-        PLAYER.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+    let detached = PLAYER.load(std::sync::atomic::Ordering::Relaxed);
+    PLAYER.store(!headless && (all_paths || detached), std::sync::atomic::Ordering::Relaxed);
     // headless runs never read the settings file (H1750)
     let cfg = if headless || a.no_config { None } else { a.config.clone().or_else(xf::front::settings::config_path) };
     let search = Search {
@@ -456,6 +459,8 @@ thread_local! {
 }
 
 fn main() {
+    #[cfg(windows)]
+    PLAYER.store(windows::init_output(), std::sync::atomic::Ordering::Relaxed);
     // the file backend that also reads disc images (before the first read of a game file)
     xf::vfs::install();
     let a = args();
@@ -725,11 +730,19 @@ mod mixer {
     }
 }
 
+struct CursorOverlay<'a> {
+    sprite: front::cursor::Sprite<'a>,
+    picture: (i32, i32),
+    mouse: Option<(i32, i32)>,
+}
+
 /// The window's picture output: OpenGL upscaler (FSR / linear / nearest) or, when GL is not available, the SDL renderer.
 trait Present {
     fn window(&mut self) -> &mut sdl2::video::Window;
     /// Show one 640×480 RGB frame.
-    fn show(&mut self, fb: &[u8]);
+    fn show(&mut self, fb: &[u8], cursor: Option<CursorOverlay<'_>>);
+    fn sharp_cursor(&self) -> bool { false }
+    fn vsync(&self) -> bool;
     /// A mouse position from an SDL event → a 640×480 picture pixel; `None` on the black bars.
     fn to_picture(&self, x: i32, y: i32) -> Option<(i32, i32)>;
     /// The scaling mode (settings `scale`: fsr / linear / nearest); returns the mode in use.
@@ -740,6 +753,7 @@ trait Present {
 struct GlPresent {
     up: xf::gpu::gl::Upscaler,
     mode: xf::gpu::gl::Scale,
+    vsync: bool,
     _ctx: sdl2::video::GLContext,
     win: sdl2::video::Window,
 }
@@ -748,9 +762,24 @@ impl Present for GlPresent {
     fn window(&mut self) -> &mut sdl2::video::Window {
         &mut self.win
     }
-    fn show(&mut self, fb: &[u8]) {
+    fn sharp_cursor(&self) -> bool { true }
+    fn vsync(&self) -> bool { self.vsync }
+    fn show(&mut self, fb: &[u8], cursor: Option<CursorOverlay<'_>>) {
         self.up.upload(fb);
-        self.up.draw(0, self.win.drawable_size(), self.mode);
+        let size = self.win.drawable_size();
+        let r = self.up.draw(0, size, self.mode);
+        if let Some(c) = cursor {
+            let at = if let Some((x, y)) = c.mouse.filter(|&(x, y)| self.to_picture(x, y) == Some(c.picture)) {
+                let win = self.win.size();
+                // Keep the SDL point's centre, not the quantised game hit-test position.
+                let pixel = |v: i32, d: u32, w: u32| ((v as f64 + 0.5) * d as f64 / w as f64).floor() as i32;
+                (pixel(x, size.0, win.0), pixel(y, size.1, win.1))
+            } else {
+                // A controller or a scripted pointer has picture coordinates only.
+                (r.x + c.picture.0 * r.w / front::SCREEN_W as i32, r.y + c.picture.1 * r.h / front::SCREEN_H as i32)
+            };
+            self.up.draw_cursor(r, size.1, at, c.sprite);
+        }
         self.win.gl_swap_window();
     }
     fn to_picture(&self, x: i32, y: i32) -> Option<(i32, i32)> {
@@ -773,7 +802,10 @@ impl Present for SdlPresent<'_> {
     fn window(&mut self) -> &mut sdl2::video::Window {
         self.canvas.window_mut()
     }
-    fn show(&mut self, fb: &[u8]) {
+    fn vsync(&self) -> bool {
+        self.canvas.info().flags & sdl2::sys::SDL_RendererFlags::SDL_RENDERER_PRESENTVSYNC as u32 != 0
+    }
+    fn show(&mut self, fb: &[u8], _: Option<CursorOverlay<'_>>) {
         if self.tex.update(None, fb, front::SCREEN_W * 3).is_ok() {
             self.canvas.clear();
             let _ = self.canvas.copy(&self.tex, None, None);
@@ -841,11 +873,12 @@ fn window(s: &mut Session, a: &Args) {
         let ctx = win.gl_create_context()?;
         win.gl_make_current(&ctx)?;
         xf::gpu::gl::load(|n| video.gl_get_proc_address(n) as *const _);
-        let _ = video.gl_set_swap_interval(1);
+        let vsync = video.gl_set_swap_interval(1).is_ok()
+            && video.gl_get_swap_interval() != sdl2::video::SwapInterval::Immediate;
         let mut up = xf::gpu::gl::Upscaler::new(front::SCREEN_W as u32, front::SCREEN_H as u32)?;
         up.sharpness = a.sharpness;
         let mode = xf::gpu::gl::Scale::parse(st.cur.get("scale")).unwrap_or(a.scale);
-        Ok(GlPresent { up, mode, _ctx: ctx, win })
+        Ok(GlPresent { up, mode, vsync, _ctx: ctx, win })
     });
     match gl {
         Ok(mut p) => {
@@ -1097,6 +1130,19 @@ fn read_pad(c: &sdl2::controller::GameController) -> front::pad::PadIn {
     }
 }
 
+fn frame_wait(vsync: bool, elapsed: Duration) -> Option<Duration> {
+    if vsync { None } else { Duration::from_secs_f64(1.0 / 60.0).checked_sub(elapsed) }
+}
+
+#[test]
+fn pacing_does_not_stack_waits() {
+    for hz in [60, 120, 144] {
+        assert_eq!(frame_wait(true, Duration::from_secs_f64(1.0 / hz as f64)), None);
+    }
+    assert_eq!(frame_wait(false, Duration::from_millis(6)), Some(Duration::from_nanos(10_666_667)));
+    assert_eq!(frame_wait(false, Duration::from_millis(18)), None);
+}
+
 fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args, st: &mut WinSettings) {
     let (quit_after, load) = (a.quit_after, a.load.is_some());
     use sdl2::event::Event;
@@ -1130,7 +1176,7 @@ fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args,
     if _audio.is_some() {
         eprintln!("xf: sound latency ~{lat:.0} ms, picture delay {} ms (settings / --av-delay MS)", s.av_delay);
     }
-    s.game_cursor = true; // H307
+    let vsync = out.vsync();
     // H2100: the host's Preferences the settings file keeps (written after a Save; the original's registry)
     if let Some(p) = st.cur.host_prefs() {
         s.host_prefs = p;
@@ -1176,6 +1222,7 @@ fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args,
     let mut pad_at = Instant::now();
     let mut pad_shape = front::host::Pointer::Arrow;
     'main: loop {
+        let frame_start = Instant::now();
         if quit_after.is_some_and(|q| start.elapsed().as_millis() as u64 >= q) {
             eprintln!("quit after {} ms: view {:x?}, transitions {}", start.elapsed().as_millis(), s.r.w.view, s.r.transitions.len());
             break;
@@ -1420,15 +1467,26 @@ fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args,
         if ui.open {
             let mut fb = ui.draw(&frame, &st.cur);
             pad_pointer(&mut fb, s, true);
-            out.show(&fb);
+            out.show(&fb, None);
         } else {
+            let sharp = out.sharp_cursor() && st.cur.get("cursor") == "sharp";
+            s.game_cursor = !sharp;
             frame = s.render();
-            let mut fb = frame.clone();
             if s.r.menu_open {
-                front::settings::draw_menu_button(&mut fb, menu_hover);
+                front::settings::draw_menu_button(&mut frame, menu_hover);
             }
-            pad_pointer(&mut fb, s, false);
-            out.show(&fb);
+            pad_pointer(&mut frame, s, false);
+            let cursor = if sharp && front::host::game_cursor_shown(s) {
+                let picture = s.mouse.unwrap();
+                let mouse = (!pad.driving).then(|| {
+                    let state = events.mouse_state();
+                    (state.x(), state.y())
+                });
+                front::cursor::sprite(s).map(|sprite| CursorOverlay { sprite, picture, mouse })
+            } else {
+                None
+            };
+            out.show(&frame, cursor);
         }
         if title_view != s.r.w.view {
             title_view = s.r.w.view;
@@ -1454,7 +1512,9 @@ fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args,
         s.log.clear();
         logged = (0, 0);
         s.r.trim_history(100_000);
-        std::thread::sleep(Duration::from_millis(10));
+        if let Some(left) = frame_wait(vsync, frame_start.elapsed()) {
+            std::thread::sleep(left);
+        }
     }
 }
 

@@ -66,6 +66,15 @@ pub const OPTIONS: &[Opt] = &[
         help: "how the 640x480 picture is enlarged",
     },
     Opt {
+        key: "cursor",
+        label: "Cursor",
+        kind: Kind::List(&[("sharp", "sharp"), ("original", "original")]),
+        hint: "",
+        fronts: Fronts::Window,
+        web_kind: None,
+        help: "OpenGL: draw the cursor after scaling or inside the original picture",
+    },
+    Opt {
         key: "window",
         label: "Window size",
         kind: Kind::List(&[("1", "1x (640x480)"), ("2", "2x (1280x960)"), ("3", "3x (1920x1440)")]),
@@ -237,6 +246,7 @@ impl Default for Settings {
         Settings {
             vals: vec![
                 d("scale", "fsr"),
+                d("cursor", "sharp"),
                 d("window", "2"),
                 d("fullscreen", "off"),
                 d("volume", "100"),
@@ -598,7 +608,7 @@ pub const ALT_HELP: &str = "Alt: 0-9 volume, A/M/R/T/V prefs, C captions, P paus
 
 const PANEL: [i32; 4] = [36, 16, 604, 464];
 const ROW0: i32 = 52;
-const ROW_H: i32 = 18;
+const ROW_H: i32 = 16;
 const VAL_X: i32 = 250;
 const VAL_W: i32 = 210;
 const HINT_X: i32 = 540;

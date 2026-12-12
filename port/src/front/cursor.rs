@@ -145,9 +145,9 @@ pub fn shape(s: &Session) -> Option<Shape> {
 
 /// H330: the frames of a VCCursor's picture (its f38 list's first AssetRef): one per PFF entry `start..=end` with the
 /// header's durations; a still is one frame.
-pub fn frames(s: &mut Session, id: u32) -> Vec<Frame> {
-    if let Some(f) = s.cursor.frames.get(&id) {
-        return f.clone();
+pub fn frames<'s>(s: &'s mut Session<'_>, id: u32) -> &'s [Frame] {
+    if s.cursor.frames.contains_key(&id) {
+        return &s.cursor.frames[&id];
     }
     let h = s.r.w.h;
     let list = h.read(class::CURSOR, id).map_or(0, |r| r.u32("f38"));
@@ -165,19 +165,22 @@ pub fn frames(s: &mut Session, id: u32) -> Vec<Frame> {
             }
         }
     }
-    s.cursor.frames.insert(id, out.clone());
-    out
+    s.cursor.frames.entry(id).or_insert(out)
 }
 
 /// H330: the frame index shown `t` ms after the activation — the frames in order, each for its duration, looped forever
 /// (a frame of duration 0 is skipped; all 0 → frame 0).
 pub fn frame_at(durations: &[u32], t: u64) -> usize {
-    let total: u64 = durations.iter().map(|&d| d as u64).sum();
+    animation_frame(durations.iter().copied(), t)
+}
+
+fn animation_frame(durations: impl Iterator<Item = u32> + Clone, t: u64) -> usize {
+    let total: u64 = durations.clone().map(u64::from).sum();
     if total == 0 {
         return 0;
     }
     let mut t = t % total;
-    for (i, &d) in durations.iter().enumerate() {
+    for (i, d) in durations.enumerate() {
         if t < d as u64 {
             return i;
         }
@@ -187,13 +190,13 @@ pub fn frame_at(durations: &[u32], t: u64) -> usize {
 }
 
 /// H331: a Win32 cursor resource of XFiles.exe (32×32 entry, as a 32×32 system metric picks)
-fn win_cursor(s: &mut Session, group: u32) -> Option<WinCursor> {
+fn win_cursor<'s>(s: &'s mut Session<'_>, group: u32) -> Option<&'s WinCursor> {
     if !s.cursor.win.contains_key(&group) {
         let c =
             s.lib.find("XFiles.exe").and_then(|p| crate::io::read(p).ok()).and_then(|d| crate::pe::cursor(&d, group, 32));
         s.cursor.win.insert(group, c.or_else(|| (group == WIN_CROSSHAIR).then(builtin_crosshair)));
     }
-    s.cursor.win[&group].clone()
+    s.cursor.win[&group].as_ref()
 }
 
 /// Port feature: the crosshair drawn when XFiles.exe (and so its cursor resource) is not beside the data — the port's
@@ -236,11 +239,17 @@ fn draw_win(fb: &mut [u8], x: i32, y: i32, c: &WinCursor) {
     }
 }
 
-/// Draw the cursor for the pointer (H307 / H330 / H331); the animation clock is `Session::now`.
-pub fn draw(s: &mut Session, fb: &mut [u8]) {
-    let (Some(sh), Some((x, y))) = (shape(s), s.mouse) else {
+/// One active frame, shared by the software compositor and the window's sharp overlay.
+pub enum Sprite<'a> {
+    Win(&'a WinCursor),
+    Game(&'a Picture, [i32; 2]),
+}
+
+/// H307 / H330 / H331: the animation clock is `Session::now`.
+pub fn sprite<'s>(s: &'s mut Session<'_>) -> Option<Sprite<'s>> {
+    let Some(sh) = shape(s) else {
         s.cursor.current = None;
-        return;
+        return None;
     };
     let since = match s.cursor.current {
         Some((c, t)) if c == sh => t,
@@ -250,22 +259,27 @@ pub fn draw(s: &mut Session, fb: &mut [u8]) {
         }
     };
     match sh {
-        Shape::Win(g) => {
-            if let Some(c) = win_cursor(s, g) {
-                draw_win(fb, x, y, &c);
-            }
-        }
+        Shape::Win(g) => win_cursor(s, g).map(Sprite::Win),
         Shape::Game(id) => {
-            let Some(r) = s.r.w.h.read(class::CURSOR, id) else { return };
+            let r = s.r.w.h.read(class::CURSOR, id)?;
             let hot = match r.field("hotPoint") {
                 Some(crate::hdb::Value::Point(p)) => [p[0] as i32, p[1] as i32],
                 _ => [0, 0],
             };
+            let elapsed = s.now - since;
             let f = frames(s, id);
-            let d: Vec<u32> = f.iter().map(|f| f.ms).collect();
-            if let Some(fr) = f.get(frame_at(&d, s.now - since)) {
-                super::blit(fb, x - hot[0], y - hot[1], &fr.pic);
-            }
+            let index = animation_frame(f.iter().map(|fr| fr.ms), elapsed);
+            f.get(index).map(|fr| Sprite::Game(&fr.pic, hot))
+        }
+    }
+}
+
+pub fn draw(s: &mut Session, fb: &mut [u8]) {
+    let at = s.mouse;
+    if let (Some(sprite), Some((x, y))) = (sprite(s), at) {
+        match sprite {
+            Sprite::Win(c) => draw_win(fb, x, y, c),
+            Sprite::Game(pic, hot) => super::blit(fb, x - hot[0], y - hot[1], pic),
         }
     }
 }

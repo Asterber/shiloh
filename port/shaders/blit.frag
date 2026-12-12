@@ -7,5 +7,5 @@ out vec4 frag;
 void main() {
     vec2 uv = (gl_FragCoord.xy - origin) / size;
     uv.y = 1.0 - uv.y;
-    frag = vec4(texture(src, uv).rgb, 1.0);
+    frag = texture(src, uv);
 }

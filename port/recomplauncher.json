@@ -3,6 +3,7 @@
   "format": 1,
   "name": "Shiloh",
   "repo": "Asterber/shiloh",
+  "looks": { "graphics": "opengl", "lines": 480 },
   "inputs": [
     {
       "id": "game",
