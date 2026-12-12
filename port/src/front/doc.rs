@@ -32,7 +32,7 @@ pub enum Align {
 pub enum DocFont {
     /// Jrn.ttr, "ZonkersHand" (handwriting: the journal, the suicide notes)
     Jrn,
-    /// Hcd.ttr, "Typist" (typewriter; used by an app object whose documents are not decoded)
+    /// Hcd.ttr, "Typist" (opening credits, H2420)
     Hcd,
     /// Arial (the font-style switch's case 3)
     Arial,

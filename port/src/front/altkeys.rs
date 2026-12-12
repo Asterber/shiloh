@@ -15,7 +15,7 @@
 //! | Shift+Alt+H | 0x48: hotspot overlay (likely) | F1's overlay (H2068) |
 //! | Shift+Alt+I | 0x49: a MessageBox with the current node and the four scores (Asta, Loss, Paranoia, XTrack) | a port-drawn box (H2066) |
 //!
-//! Not done: Alt+L (an empty function), Shift+Alt+J (the Typist text effect off — not modelled).
+//! Shift+Alt+J stops the opening credits (H2420). Alt+L is an empty function.
 use super::{fill, rect, Session, SCREEN_H, SCREEN_W};
 
 /// H2062: Alt+letter → the boolean Preference variable it flips, with its name (PREF_VARS, H189).
@@ -95,6 +95,7 @@ pub enum AltOut {
     Hotspots(bool),
     /// H2066: the state box shows
     StateBox,
+    CreditsOff,
 }
 
 impl AltOut {
@@ -112,6 +113,7 @@ impl AltOut {
             AltOut::Fps(b) => format!("Shift+Alt+F: FPS counter {}", on(b)),
             AltOut::Hotspots(b) => format!("Shift+Alt+H: hotspots {}", on(b)),
             AltOut::StateBox => "Shift+Alt+I: state box".into(),
+            AltOut::CreditsOff => "Shift+Alt+J: opening credits off".into(),
         }
     }
 }
@@ -162,6 +164,10 @@ pub fn alt_key(s: &mut Session, vk: u32, shift: bool) -> AltOut {
         (0x49, true) => {
             s.alt.msgbox = Some(state_text(s));
             AltOut::StateBox
+        }
+        (0x4a, true) if s.r.w.opening_credits.is_some() => {
+            s.r.w.opening_credits = None;
+            AltOut::CreditsOff
         }
         (0x43, _) => {
             let on = !s.r.w.closed_captioning();

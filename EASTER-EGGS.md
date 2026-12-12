@@ -167,7 +167,7 @@ released game, but they were found in the program and have not been checked on t
 | Shift+Alt+F | frame-rate counter | yes (top-left corner) |
 | Shift+Alt+H | outlines of the clickable areas (probably) | yes (the same as F1) |
 | Shift+Alt+I | a box with the current chapter and the four hidden scores (Asta, Loss, Paranoia, X) | yes |
-| Shift+Alt+J | switches off the "typewriter" effect of on-screen text | no |
+| Shift+Alt+J | stops the opening credits | yes |
 | Alt+0 … Alt+9 | volume (Alt+0 mutes, Alt+9 is full) | yes |
 | Alt+A / M / R / T / V | switch Artificial Intuition / Subliminal Messages / Rollover Text / Transitions / High Quality Video on or off | yes |
 | Alt+P | pause; Alt+P again resumes | yes (any key or click also resumes) |

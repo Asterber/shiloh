@@ -495,6 +495,9 @@ pub struct Rules {
     /// H92: SetLanguage, SendEmail, EmailFlushMess, StartVideoText, RollHdCredits have no trigger-level effect (native
     /// string / e-mail list / text overlay / credits roller state, native C++ timers only)
     pub h92_native_display_procs: bool,
+    /// H2420: RollHdCredits starts the non-blocking opening titles. fo-107: 4500 ms periodic
+    /// timer, 3000 ms visible. First string and save/resume are based on static analysis.
+    pub h2420_opening_credits: bool,
     /// H93: SetFLightProps(n, c1, c2) stores three flashlight globals; only with the current inventory value 8 and a held
     /// item it refreshes that item (the core holds no item)
     pub h93_flight_props: bool,
@@ -1338,6 +1341,7 @@ impl Rules {
             h83_fade_back: true,
             h91_init_sm_shootout: true,
             h92_native_display_procs: true,
+            h2420_opening_credits: true,
             h93_flight_props: true,
             h94_ai_list: true,
             h95_save_screen_procs: true,
@@ -1660,6 +1664,34 @@ pub struct VideoText {
     pub at: u64,
 }
 
+/// H2420: the native roller advances on its first timer tick, not on activation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpeningCredits {
+    pub at: u64,
+    pub first: u32,
+}
+
+impl OpeningCredits {
+    const PERIOD: u64 = 4500;
+    const VISIBLE: u64 = 3000;
+    const LAST: u32 = 27;
+
+    fn start(at: u64, first: u32) -> Option<Self> {
+        (1..=Self::LAST).contains(&first).then_some(Self { at, first })
+    }
+
+    /// The current string stays in VCGameState +0x60 during the gap between cards.
+    pub fn current(self, now: u64) -> Option<u32> {
+        let step = (now.saturating_sub(self.at) / Self::PERIOD).checked_sub(1)?;
+        let id = self.first as u64 + step;
+        (id <= Self::LAST as u64).then_some(id as u32)
+    }
+
+    pub fn visible(self, now: u64) -> Option<u32> {
+        self.current(now).filter(|_| (now - self.at) % Self::PERIOD < Self::VISIBLE)
+    }
+}
+
 #[derive(Clone)]
 pub struct World<'a> {
     pub h: &'a Hdb,
@@ -1702,6 +1734,7 @@ pub struct World<'a> {
     pub dbox_drag: Option<i32>,
     /// Display record (H308): the last StartVideoText request — no trigger-level effect (H92), the front-end draws it
     pub video_text: Option<VideoText>,
+    pub opening_credits: Option<OpeningCredits>,
     /// Display aid (H312): the runner's clock, set by `Runner::advance` (no rule reads it)
     pub clock: u64,
     /// HYPOTHESIS H550 (live play only — the window / web set it; traces, replay, e2e and tests leave it None so a
@@ -1971,6 +2004,7 @@ impl<'a> World<'a> {
             dbox_scroll: [0; 2],
             dbox_drag: None,
             video_text: None,
+            opening_credits: None,
             clock: 0,
             live_rand: None,
             lang_strings: None,
@@ -2072,6 +2106,9 @@ impl<'a> World<'a> {
             return None; // SetStartView takes a saved start only when all four are nonzero
         }
         self.pending_start = Some(start);
+        if self.rules.h2420_opening_credits {
+            self.opening_credits = OpeningCredits::start(self.clock, r.u32("f60"));
+        }
         self.restore_mode = match r.field("mode") {
             Some(crate::hdb::Value::I16(v)) => *v,
             _ => 0,
@@ -4073,6 +4110,14 @@ impl<'a> World<'a> {
                         action: a.id,
                         what: format!("H650: SetLanguage text of {asset:#x} / variable {var:#x} unknown"),
                     });
+                }
+            }
+            ("RollHdCredits", _) if self.rules.h2420_opening_credits => {
+                // Repeated calls do not reset the clock. Skip the first three cards
+                // when the opening movie is enabled.
+                if self.opening_credits.is_none() {
+                    let skip = self.vars.get(0x3e2).is_some_and(|v| v != 0);
+                    self.opening_credits = OpeningCredits::start(self.clock, if skip { 1 } else { 4 });
                 }
             }
             ("SetLanguage" | "SendEmail" | "EmailFlushMess" | "StartVideoText" | "RollHdCredits", _)

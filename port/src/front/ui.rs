@@ -147,6 +147,8 @@ pub struct UiState {
     pub frame: u64,
     /// H1923: a movie-kind icon picture's clock — owner → (movie position in ms when it last stopped, playing since)
     pub icon_movies: std::collections::HashMap<u32, (u64, Option<u64>)>,
+    /// H2420: loaded only if the opening titles actually appear.
+    credits: Option<(crate::media::lang::GameLang, std::collections::HashMap<u32, String>)>,
 }
 
 /// HYPOTHESIS H303 — the icon bars (H150) and the inventory (H170): every icon the core has placed in a bar and that is
@@ -450,6 +452,33 @@ pub fn draw_video_text(s: &mut Session, fb: &mut [u8]) {
     }
 }
 
+/// H2420: Typist at 18 px, centred on the screen. The
+/// measured block includes the one-pixel shadow and ends 5 px above the View bottom.
+pub(super) fn draw_credits(s: &mut Session, fb: &mut [u8]) {
+    use super::doc::{face_lang, DocFont};
+    let Some(id) = s.r.w.opening_credits.and_then(|roll| roll.visible(s.now)) else { return };
+    if !matches!(&s.ui.credits, Some((lang, _)) if *lang == s.game_lang) {
+        let name = "xfilesc.dll";
+        let path = match s.overlay(s.game_lang) {
+            Some(data) => data.index.find(name),
+            None => s.lib.find(name),
+        };
+        let strings = path.and_then(|p| crate::io::read(p).ok())
+            .and_then(|bytes| crate::pe::string_table(&bytes)).unwrap_or_default();
+        s.ui.credits = Some((s.game_lang, strings));
+    }
+    let Some(text) = s.ui.credits.as_ref().and_then(|(_, cards)| cards.get(&id)) else { return };
+    let Some(f) = face_lang(s, DocFont::Hcd, 18) else { return };
+    let bottom = (super::VIEW_Y + crate::media::FRAME_H) as i32 - 5;
+    let top = bottom - 1 - text.lines().count() as i32 * f.line_h;
+    for (i, line) in text.lines().enumerate() {
+        let x = (SCREEN_W as i32 - f.face.width(line)) / 2;
+        let y = top + i as i32 * f.line_h;
+        f.face.draw(fb, x + 1, y + 1, line, [0; 3]);
+        f.face.draw(fb, x, y, line, [255; 3]);
+    }
+}
+
 /// H407: layouts the menu opens over the whole screen
 pub const FULL_SCREEN_LAYOUTS: [u32; 4] = [0x14269, 0x142ca, 0xc24a, 0xc51c];
 
@@ -462,6 +491,7 @@ pub fn draw(s: &mut Session, fb: &mut [u8]) {
     if !(screen && s.r.w.rules.h2340_menu_screen_pauses) {
         draw_captions(s, fb);
         draw_video_text(s, fb);
+        draw_credits(s, fb);
     }
     draw_item_texts(s, fb);
     super::computer::draw(s, fb); // H570–H578: the FBI computer's texts

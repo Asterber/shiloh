@@ -138,6 +138,9 @@ pub fn compose_dimmed(s: &mut Session, fb: &mut [u8]) -> bool {
     }
     ui::draw_captions(s, fb);
     ui::draw_video_text(s, fb);
+    if !screen {
+        ui::draw_credits(s, fb);
+    }
     ui::draw_item_texts(s, fb);
     // texts of the layouts not drawn by layer (as-View close-ups; all of them without H799)
     let note_done = layer_of.get(&pda::NOTE_PANEL).is_some_and(|i| texts_done.contains(i));

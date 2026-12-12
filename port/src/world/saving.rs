@@ -51,6 +51,10 @@ impl World<'_> {
             st.start = [n, l, vp, v];
         }
         st.char_view = self.dbox.as_ref().map_or(0, |d| d.0);
+        if self.rules.h2420_opening_credits {
+            // VCGameState f60: -1 before the first tick and after the roll.
+            st.extra.f4c[5] = self.opening_credits.and_then(|roll| roll.current(self.clock)).unwrap_or(u32::MAX);
+        }
         if self.rules.h1586_save_view_layout {
             // H1586: the VCGameState's f1a8 = the shown layout set as View (the Load's H732 shows it again): fo-060-end.x
             // 0x14968 (SetIFLAsView in fo-060), 0 in every other save; the latest one if several
