@@ -59,13 +59,28 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 struct TempCopy(PathBuf);
 
 impl TempCopy {
-    fn new(bytes: &[u8]) -> TempCopy {
-        let p = std::env::temp_dir().join(format!("xf-prep-{}.mov", std::process::id()));
-        std::fs::write(&p, bytes).unwrap_or_else(|e| {
-            let _ = std::fs::remove_file(&p);
-            die(&format!("{}: {e}", p.display()))
-        });
-        TempCopy(p)
+    fn new(bytes: &[u8]) -> std::io::Result<Self> {
+        use std::io::{ErrorKind, Write};
+        let dir = std::env::temp_dir();
+        let mut options = std::fs::OpenOptions::new();
+        // A previous run or another user may already own the path. Only remove
+        // a file we created, even when the write fails partway through.
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        for n in 0..100 {
+            let path = dir.join(format!("xf-prep-{}-{n}.mov", std::process::id()));
+            let mut file = match options.open(&path) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                result => result?,
+            };
+            let copy = Self(path);
+            let written = file.write_all(bytes);
+            drop(file);
+            written?;
+            return Ok(copy);
+        }
+        Err(std::io::Error::new(ErrorKind::AlreadyExists, "no free temporary movie name"))
     }
 }
 
@@ -73,6 +88,17 @@ impl Drop for TempCopy {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
+#[test]
+fn temporary_movies_do_not_overwrite_each_other() {
+    let first = TempCopy::new(b"first").unwrap();
+    let second = TempCopy::new(b"second").unwrap();
+    let path = second.0.clone();
+    assert_eq!(std::fs::read(&path).unwrap(), b"second");
+    drop(second);
+    assert!(!path.exists());
+    assert_eq!(std::fs::read(&first.0).unwrap(), b"first");
 }
 
 /// `p` with its longest existing prefix canonicalized (symlinks resolved), the rest appended as given.
@@ -178,21 +204,17 @@ fn main() {
             continue;
         }
         // a file of a mounted data set (a disc folder, disc images) has no path ffmpeg can open: give it a copy
-        let copy = xf::vfs::find(&f).map(|_| TempCopy::new(&bytes));
+        let copy = xf::vfs::find(&f).map(|_| {
+            TempCopy::new(&bytes).unwrap_or_else(|e| die(&format!("{rel}: cannot create temporary movie: {e}")))
+        });
         let out = Command::new(&ffmpeg)
             .args(["-nostdin", "-v", "error", "-ignore_editlist", "1", "-i"])
             .arg(copy.as_ref().map_or(f.as_path(), |c| c.0.as_path()))
             .args(["-map", "0:a:0", "-f", "s16le", "-c:a", "pcm_s16le", "-"])
             .stdin(Stdio::null())
-            .output()
-            .unwrap_or_else(|e| {
-                // (`die` ends the program: nothing is dropped)
-                if let Some(c) = &copy {
-                    let _ = std::fs::remove_file(&c.0);
-                }
-                die(&format!("{}: {e}", ffmpeg.display()))
-            });
-        drop(copy);
+            .output();
+        drop(copy); // `die` exits without running destructors
+        let out = out.unwrap_or_else(|e| die(&format!("{}: {e}", ffmpeg.display())));
         if !out.status.success() || out.stdout.is_empty() {
             failed += 1;
             println!("{rel:<16} FAILED: {}", String::from_utf8_lossy(&out.stderr).trim());
