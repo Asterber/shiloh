@@ -723,9 +723,18 @@ pub fn is_slot_file(file: &str) -> bool {
 
 /// The default saves directory of the port: `$XF_SAVES`, else `~/Library/Application Support/xf-port/saves` (macOS),
 /// `$XDG_DATA_HOME/xf-port/saves` / `~/.local/share/xf-port/saves`, else `./saves` — never inside the game data.
+/// Windows: a `saves` folder next to the program that has saves in it, else `%APPDATA%\xf-port\saves` (with the
+/// settings file) — the same place wherever the program is started from.
 pub fn default_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("XF_SAVES") {
         return d.into();
+    }
+    if cfg!(windows) {
+        let exe = std::env::current_exe().ok();
+        let appdata = std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
+        if let Some(d) = windows_dir(exe.as_deref().and_then(Path::parent), appdata) {
+            return d;
+        }
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if cfg!(target_os = "macos") {
@@ -742,6 +751,15 @@ pub fn default_dir() -> PathBuf {
     }
 }
 
+/// [`default_dir`] on Windows. Saves next to the program (the place of the earlier releases when started from their own
+/// folder) stay in use.
+fn windows_dir(exe_dir: Option<&Path>, appdata: Option<PathBuf>) -> Option<PathBuf> {
+    exe_dir
+        .map(|d| d.join("saves"))
+        .filter(|d| d.join("slots.txt").is_file())
+        .or_else(|| appdata.map(|d| d.join("xf-port").join("saves")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,6 +774,23 @@ mod tests {
         }
         v.sort();
         v
+    }
+
+    /// Windows: the saves dir does not depend on the folder the program is started from; saves next to the program stay
+    /// in use, an empty `saves` folder does not count.
+    #[test]
+    fn windows_saves_dir() {
+        let root = std::env::temp_dir().join(format!("xf-saves-dir-{}", std::process::id()));
+        let exe = root.join("game");
+        let app = root.join("AppData");
+        let user = app.join("xf-port").join("saves");
+        std::fs::create_dir_all(exe.join("saves")).unwrap();
+        assert_eq!(windows_dir(Some(&exe), Some(app.clone())), Some(user.clone()));
+        assert_eq!(windows_dir(None, Some(app.clone())), Some(user));
+        assert_eq!(windows_dir(Some(&exe), None), None);
+        std::fs::write(exe.join("saves").join("slots.txt"), "A\n").unwrap();
+        assert_eq!(windows_dir(Some(&exe), Some(app)), Some(exe.join("saves")));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// H400: read(write(x)) == x byte for byte for every save of the original in data/ (the writer changes nothing it
