@@ -221,7 +221,10 @@ impl DataSet {
             let d = dunce::canonicalize(s).map_err(|e| format!("{}: {e}", s.display()))?;
             let roots = dir_roots(&d);
             let own = is_installed(&d, &roots);
-            let imgs = image_files(&d, roots.is_empty())?;
+            // An extracted DVD also has LAYOUT.BIN. Only actual images should
+            // take precedence over the disc's MININST and MEDINST folders.
+            let mut imgs = image_files(&d, roots.is_empty())?;
+            imgs.retain(|p| crate::iso::is_image(p));
             if roots.is_empty() && imgs.is_empty() {
                 return Err(format!(
                     "{}: no game files (XFiles.hdb) and no disc images (.iso / .mdf / .bin / .img) here or in its \
@@ -259,9 +262,7 @@ impl DataSet {
                 }
             }
             for p in imgs {
-                if crate::iso::is_image(&p) {
-                    open_image(&p, ImageSource::Folder, &mut images, &mut discs, &mut skipped)?;
-                }
+                open_image(&p, ImageSource::Folder, &mut images, &mut discs, &mut skipped)?;
             }
         }
         let mut sources = sources.to_vec();

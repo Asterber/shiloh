@@ -179,6 +179,7 @@ fn language_folder_alone() {
     let d = tmp("frdir");
     let fr = d.join("Francais");
     for (p, b) in [
+        ("LAYOUT.BIN", "installer metadata, not a disc image"),
         ("MININST/XFILES.HDB", "hdb-fr"),
         ("MININST/XFILES.GAM", "gam-fr"),
         ("MININST/XV/1.XMV", "mini"),
