@@ -131,6 +131,11 @@ shipped in the sdl2-sys crate and linked statically, unmodified.
 
 Copyright (C) 1997-2023 Sam Lantinga <slouken@libsdl.org>
 
+port/src/bin/macos-controllers.txt contains the two macOS 8BitDo Ultimate 2C
+entries from SDL_GameControllerDB (https://github.com/mdqinc/SDL_GameControllerDB),
+under the same license below.
+Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+
 This software is provided 'as-is', without any express or implied
 warranty.  In no event will the authors be held liable for any damages
 arising from the use of this software.

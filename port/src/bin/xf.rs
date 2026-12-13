@@ -1222,8 +1222,21 @@ fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args,
     let mut minimised = false;
     // H2410: the controllers (SDL's GameController: Xbox / PlayStation pads, the Steam Deck's controls; SDL's own
     // mapping database), the one used last, and the pad's pointer model
+    // SDL enumerates already connected pads during subsystem init. Leave user mappings alone.
+    #[cfg(target_os = "macos")]
+    sdl2::hint::set_with_priority(
+        "SDL_GAMECONTROLLERCONFIG",
+        include_str!("macos-controllers.txt").trim_end(),
+        &sdl2::hint::Hint::Default,
+    );
     let mut pads: (Option<sdl2::GameControllerSubsystem>, Vec<sdl2::controller::GameController>) =
         (sdl.game_controller().map_err(|e| eprintln!("xf: no controller support: {e}")).ok(), Vec::new());
+    if let Some(g) = &pads.0 {
+        match g.num_joysticks() {
+            Ok(n) => eprintln!("xf: SDL {}: {n} joystick(s) detected at startup", sdl2::version::version()),
+            Err(e) => eprintln!("xf: joystick enumeration failed: {e}"),
+        }
+    }
     let mut active_pad: Option<u32> = None;
     let mut pad = front::pad::Pad::default();
     let mut pad_at = Instant::now();
@@ -1262,6 +1275,15 @@ fn run_window(s: &mut Session, sdl: &sdl2::Sdl, out: &mut dyn Present, a: &Args,
             }
             // H2410: a controller plugged in / out, the one used last is the one read
             match e {
+                Event::JoyDeviceAdded { which, .. } => {
+                    if let Ok(j) = sdl.joystick() {
+                        let name = j.name_for_index(which).unwrap_or_else(|e| e.to_string());
+                        let guid = j.device_guid(which).map(|g| g.to_string()).unwrap_or_else(|e| e.to_string());
+                        let mapped = pads.0.as_ref().is_some_and(|g| g.is_game_controller(which));
+                        eprintln!("xf: joystick {which}: {name}, GUID {guid}, controller mapping: {mapped}");
+                    }
+                    continue;
+                }
                 Event::ControllerDeviceAdded { which, .. } => {
                     if let Some(c) = pads.0.as_ref().and_then(|g| g.open(which).map_err(|e| eprintln!("xf: controller: {e}")).ok()) {
                         eprintln!("xf: controller {} ({}): left stick pointer, A / B click, D-pad next target (F10: Controller)", c.name(), c.instance_id());
