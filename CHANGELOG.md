@@ -2,6 +2,17 @@
 
 Each release has a section `## X.Y.Z`; `tools/release/release.sh` takes the release notes from it.
 
+## 0.3.8
+
+- RecompLauncher: select the folder containing all seven CD images or any one of them. Shiloh looks for the
+  other discs nearby and tells you which ones are missing (#9, reported by VenomSnakeTwitch).
+- macOS: added two 8BitDo Ultimate 2C controller mappings. The startup log now shows which controllers SDL
+  detects and whether it recognizes them (#10, reported by notimp).
+- Windows: new saves default to `%APPDATA%\xf-port\saves` regardless of where you launch the game.
+  Existing saves next to the executable still work (#6, Alexbeav).
+- `xf-prep` can now cache QDMC audio directly from disc images (#7, Alexbeav). Extracted game folders
+  containing `LAYOUT.BIN` are no longer mistaken for disc images.
+
 ## 0.3.7
 
 - Windows: launching `xf.exe` from Explorer no longer opens a console. The latest log is in `%LOCALAPPDATA%\xf\shiloh.log`.
