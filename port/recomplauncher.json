@@ -7,52 +7,51 @@
   "inputs": [
     {
       "id": "game",
-      "label": "DVD image, installed game folder, or Disc 1 of a seven-CD set (add Discs 2–7 under Add-ons)",
+      "label": "Game folder or disc image (for 7 CDs, choose the folder or any one image)",
       "role": "game",
       "formats": [
         { "type": "file", "extensions": ["iso", "mdf", "bin", "img"] },
         { "type": "folder" }
-      ],
-      "check": { "file": "XFiles.hdb" }
+      ]
     },
     {
       "id": "disc2",
-      "label": "Disc 2 (required for seven-CD editions)",
+      "label": "Disc 2 (only if stored separately)",
       "role": "disc",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
     },
     {
       "id": "disc3",
-      "label": "Disc 3 (required for seven-CD editions)",
+      "label": "Disc 3 (only if stored separately)",
       "role": "disc",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
     },
     {
       "id": "disc4",
-      "label": "Disc 4 (required for seven-CD editions)",
+      "label": "Disc 4 (only if stored separately)",
       "role": "disc",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
     },
     {
       "id": "disc5",
-      "label": "Disc 5 (required for seven-CD editions)",
+      "label": "Disc 5 (only if stored separately)",
       "role": "disc",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
     },
     {
       "id": "disc6",
-      "label": "Disc 6 (required for seven-CD editions)",
+      "label": "Disc 6 (only if stored separately)",
       "role": "disc",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]
     },
     {
       "id": "disc7",
-      "label": "Disc 7 (required for seven-CD editions)",
+      "label": "Disc 7 (only if stored separately)",
       "role": "disc",
       "optional": true,
       "formats": [{ "type": "file", "extensions": ["iso", "mdf", "bin", "img"] }]

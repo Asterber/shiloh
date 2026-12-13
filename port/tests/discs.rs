@@ -232,7 +232,7 @@ fn missing_database_is_reported() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-/// Discs not given (here 3..7 of the set): one warning names their navigation movie banks and the disc numbers.
+/// Discs not given (here 3..7 of the set): one nonfatal warning lists their numbers.
 #[test]
 fn missing_discs_are_reported() {
     let d = tmp("navs");
@@ -240,12 +240,113 @@ fn missing_discs_are_reported() {
     std::fs::write(d.join("cd2.iso"), disc2()).unwrap();
     let ds = DataSet::open(&[d.join("cd1.iso"), d.join("cd2.iso")]).unwrap();
     let p = ds.check();
-    let nav: Vec<&(bool, String)> = p.iter().filter(|x| x.1.contains("NMV")).collect();
-    assert_eq!(nav.len(), 1, "{p:?}");
-    assert!(!nav[0].0);
-    assert!(nav[0].1.starts_with("NAV3.NMV, NAV4.NMV, NAV5.NMV, NAV6.NMV, NAV7.NMV not found"), "{}", nav[0].1);
-    assert!(nav[0].1.contains("disc(s) 3, 4, 5, 6, 7"), "{}", nav[0].1);
+    let warning = ds.cd_warning().unwrap();
+    assert!(warning.contains("3, 4, 5, 6, 7"), "{warning}");
+    assert!(p.contains(&(false, warning)));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn launcher_addons_recover_the_matching_first_cd() {
+    for name in ["X-Files DE CD #.iso", "XFiles-TheGame_CD#of7.iso"] {
+        let d = tmp(name);
+        let path = |n: u32| d.join(name.replace('#', &n.to_string()));
+        std::fs::write(path(1), disc1()).unwrap();
+        let mut addons = Vec::new();
+        for n in 2..=7 {
+            let nav = format!("NAV{n}.NMV");
+            std::fs::write(path(n), image(&format!("XFILES{n}"), &[(&nav, b"nav")], false, 2048)).unwrap();
+            addons.push(path(n));
+        }
+        addons.reverse();
+        let ds = DataSet::open(&addons).unwrap();
+        assert_eq!(ds.read(Path::new("xfiles.hdb")).unwrap(), b"hdb-1");
+        assert_eq!(ds.read(Path::new("xfiles.gam")).unwrap(), b"gam-1");
+        assert!(ds.check().iter().all(|(fatal, _)| !fatal));
+        assert_eq!(ds.cd_warning(), None);
+        // Dropping CD2 on Add-ons can replace the main CD1 selection, passing CD2 twice.
+        addons.insert(0, path(2));
+        let duplicate = DataSet::open(&addons).unwrap();
+        assert_eq!(duplicate.read(Path::new("xfiles.hdb")).unwrap(), b"hdb-1");
+        assert_eq!(duplicate.images.len(), 7);
+        addons[0] = path(1);
+        assert_eq!(DataSet::open(&addons).unwrap().images.len(), 7);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[test]
+fn any_cd_or_the_folder_opens_the_set_without_a_naming_convention() {
+    let d = tmp("any-cd");
+    let names = ["alpha.iso", "two.bin", "movie.img", "D.ISO", "more.mdf", "six.iso", "final.iso"];
+    for (i, name) in names.iter().enumerate() {
+        let n = i + 1;
+        let bytes = if n == 1 { disc1() } else {
+            image(&format!("XFILES{n}"), &[(&format!("NAV{n}.NMV"), &[n as u8])], false, 2048)
+        };
+        std::fs::write(d.join(name), bytes).unwrap();
+    }
+    std::fs::write(d.join("other.iso"), image("UNRELATED", &[("README.TXT", b"x")], false, 2048)).unwrap();
+    for path in names.map(|s| d.join(s)).into_iter().chain([d.clone()]) {
+        let ds = DataSet::open(&[path]).unwrap();
+        assert_eq!(ds.read(Path::new("xfiles.hdb")).unwrap(), b"hdb-1");
+        assert!(ds.cd_warning().is_none());
+        for n in 2..=7 {
+            assert_eq!(ds.read(Path::new(&format!("NAV{n}.NMV"))).unwrap(), [n]);
+        }
+    }
+    std::fs::create_dir(d.join("nested")).unwrap();
+    std::fs::rename(d.join(names[6]), d.join("nested").join(names[6])).unwrap();
+    assert!(DataSet::open(&[d.clone()]).unwrap().cd_warning().is_none());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn ambiguous_or_unrelated_images_are_not_merged() {
+    let d = tmp("unrelated");
+    let second = d.join("DE 2.iso");
+    std::fs::write(&second, disc2()).unwrap();
+    let first = d.join("EN 1.iso");
+    std::fs::write(&first, disc1()).unwrap();
+    for src in [&d, &second] {
+        assert!(DataSet::open(std::slice::from_ref(src)).err().unwrap().contains("one edition"));
+    }
+    std::fs::remove_file(first).unwrap();
+    std::fs::write(d.join("another.iso"), disc2()).unwrap();
+    assert!(DataSet::open(&[d.clone()]).err().unwrap().contains("disc 2"));
+    std::fs::remove_file(d.join("another.iso")).unwrap();
+    let dvd = d.join("dvd.iso");
+    std::fs::write(&dvd, image("XFILES1", &[("English/MININST/XFiles.hdb", b"dvd"),
+        ("English/MININST/XFiles.gam", b"gam")], false, 2048)).unwrap();
+    let standalone = DataSet::open(&[dvd.clone()]).unwrap();
+    assert_eq!(standalone.read(Path::new("XFiles.hdb")).unwrap(), b"dvd");
+    assert!(!standalone.is_file(Path::new("NAV2.NMV")));
+    assert!(standalone.cd_warning().is_none());
+    assert!(DataSet::open(&[d.clone()]).is_err());
+    let first = d.join("DE 1.iso");
+    std::fs::write(&first, image("XFILES1", &[("MININST/XFiles.hdb", b"hdb"), ("NAV1.NMV", b"n")], false, 2048)).unwrap();
+    assert!(!DataSet::open(&[second.clone()]).unwrap().is_file(Path::new("XFiles.hdb")));
+    std::fs::write(&first, image("OTHER", &[("MININST/XFiles.hdb", b"hdb"),
+        ("MININST/XFiles.gam", b"gam"), ("NAV1.NMV", b"n")], false, 2048)).unwrap();
+    assert!(!DataSet::open(&[second.clone()]).unwrap().is_file(Path::new("XFiles.hdb")));
+    std::fs::write(&first, disc1()).unwrap();
+    assert_eq!(DataSet::open(&[second]).unwrap().read(Path::new("XFiles.hdb")).unwrap(), b"hdb-1");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn manual_addons_in_separate_folders_keep_their_paths() {
+    let d = tmp("separate");
+    let a = d.join("one.iso");
+    let b = d.join("other/two.iso");
+    std::fs::create_dir(d.join("other")).unwrap();
+    std::fs::write(&a, disc1()).unwrap();
+    std::fs::write(&b, disc2()).unwrap();
+    std::fs::write(d.join("different.iso"), disc2()).unwrap();
+    let ds = DataSet::open(&[a, b.clone()]).unwrap();
+    assert_eq!(ds.images[1].path, dunce::canonicalize(b).unwrap());
+    assert_eq!(ds.read(Path::new("XV/2.xmv")).unwrap(), b"movie-2");
+    std::fs::remove_dir_all(d).unwrap();
 }
 
 /// Without disc 1 (movies only): the fatal message points at the first disc.
@@ -279,10 +380,12 @@ fn mounted_through_io() {
     let real = d.join("real.txt");
     xf::io::write(&real, b"yes").unwrap();
     assert_eq!(xf::io::read(&real).unwrap(), b"yes");
-    // a set without the GAM cannot start
-    std::fs::write(d.join("cd3.iso"), disc2()).unwrap();
-    let e = xf::vfs::data_root(&[d.join("cd3.iso")], &mut |_| {}).unwrap_err();
-    assert!(e.contains("XFiles.hdb"), "{e}");
+    // A folder without CD1 cannot start. Do not reach up to the parent for it.
+    let partial = d.join("partial");
+    std::fs::create_dir(&partial).unwrap();
+    std::fs::write(partial.join("cd2.iso"), disc2()).unwrap();
+    let e = xf::vfs::data_root(&[partial.join("cd2.iso")], &mut |_| {}).unwrap_err();
+    assert!(e.contains("XFiles.hdb") && e.contains("Missing CD(s): 1, 3, 4, 5, 6, 7"), "{e}");
     let _ = std::fs::remove_dir_all(&d);
 }
 

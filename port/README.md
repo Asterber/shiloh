@@ -49,10 +49,13 @@ Bluetooth but gets no input from it (the buttons and sticks stay at rest; Chrome
 
 ## RecompLauncher (desktop)
 
-In Easy Setup, choose your DVD image (`.iso`, `.mdf`, `.bin` or `.img`) or the installed folder containing
-`XFiles.hdb`. For a seven-CD edition, choose Disc 1 first, then add Discs 2–7 under **Add-ons**. The launcher
-cannot require those extra discs only for CD editions; select all seven before playing, or later scenes may be missing.
-Keep the selected files in place: Shiloh reads them at play time.
+In Easy Setup, choose your installed game folder, a DVD image, or the folder containing the seven CD images
+(`.iso`, `.mdf`, `.bin` or `.img`). One subfolder per CD is fine. If all images are together you can also
+pick any one CD. Keep each edition in its own folder and leave the images in place.
+
+For discs stored separately, select Disc 1 as the main file and use the file picker under **Add-ons** for
+Discs 2–7. Dropping files on that screen can replace the main selection. Disc 1 is needed to start;
+Shiloh warns about other missing discs because their scenes will be unavailable.
 
 Launcher play keeps settings in `recompdata/settings.txt` and backs up saves from `recompdata/saves/` inside the
 launcher installation. Ordinary `xf` launches still use their usual settings and saves. To bring over existing

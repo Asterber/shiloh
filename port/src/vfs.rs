@@ -82,7 +82,7 @@ pub struct DataSet {
 pub const IMAGE_EXTS: [&str; 4] = ["iso", "mdf", "bin", "img"];
 
 /// Files of an installed game / a disc's install folder that mark a game root.
-const ROOT_FILES: [&str; 12] = [
+const ROOT_FILES: [&str; 13] = [
     "xfiles.hdb",
     "xfiles.gam",
     "xfiles.exe",
@@ -94,6 +94,7 @@ const ROOT_FILES: [&str; 12] = [
     "nav3.nmv",
     "nav4.nmv",
     "nav5.nmv",
+    "nav6.nmv",
     "nav7.nmv",
 ];
 /// Media folders that mark a game root.
@@ -147,6 +148,15 @@ impl DataSet {
     /// [`DataSet::open`] taking the language folder `lang` (a [`crate::media::lang::GameLang`] code: `fr` = the
     /// DVD's `Francais/`) on a disc with several (H2371); None or a language the disc lacks: as [`DataSet::open`].
     pub fn open_lang(sources: &[PathBuf], lang: Option<&str>) -> Result<DataSet, String> {
+        Self::collect(sources, lang, true)
+    }
+
+    /// The beside-the-program scan already enumerates the folder. Probe each file in isolation.
+    pub(crate) fn probe_image(path: &PathBuf) -> bool {
+        Self::collect(std::slice::from_ref(path), None, false).is_ok()
+    }
+
+    fn collect(sources: &[PathBuf], lang: Option<&str>, discover: bool) -> Result<DataSet, String> {
         let first = sources.first().ok_or("no data source")?;
         let root = std::path::absolute(first).map_err(|e| format!("{}: {e}", first.display()))?;
         let mut installed: Vec<Layer> = Vec::new();
@@ -154,8 +164,10 @@ impl DataSet {
         let mut discs: Vec<((u8, String, usize, usize), Layer)> = Vec::new();
         let mut images = Vec::new();
         let mut seen_img = HashSet::new();
+        let mut images_only = true;
         let mut skipped: Vec<String> = Vec::new();
         let mut open_image = |p: &Path,
+                              source: ImageSource,
                               images: &mut Vec<Arc<Image>>,
                               discs: &mut Vec<_>,
                               skipped: &mut Vec<String>|
@@ -164,7 +176,16 @@ impl DataSet {
             if !seen_img.insert(canon.clone()) {
                 return Ok(());
             }
-            let img = Arc::new(Image::open(&canon).map_err(|e| e.to_string())?);
+            let img = match Image::open(&canon) {
+                Ok(img) => Arc::new(img),
+                Err(_) if source == ImageSource::Sibling => return Ok(()),
+                Err(e) => return Err(e.to_string()),
+            };
+            // A DVD can also be labelled XFILES1. Only a CD with its matching movie
+            // bank can fill a slot. Never add an installer or another DVD as a sibling.
+            if source == ImageSource::Sibling && cd_number(&img).is_none() {
+                return Ok(());
+            }
             let (roots, other) = one_family(iso_roots(&img), lang);
             for f in other {
                 skipped.push(format!("{} [{}]/{f}", img.path.display(), img.label));
@@ -173,6 +194,9 @@ impl DataSet {
             let has_hdb = roots.iter().any(|(node, _)| img.child(*node, "xfiles.hdb").is_some());
             let setups = if has_hdb { Vec::new() } else { iso_setups(&img, &roots) };
             if roots.is_empty() && setups.is_empty() {
+                if source == ImageSource::Folder {
+                    return Ok(());
+                }
                 return Err(format!("{} (volume {}): no game files on this disc image", p.display(), img.label));
             }
             let n = images.len();
@@ -190,28 +214,14 @@ impl DataSet {
         for (si, s) in sources.iter().enumerate() {
             let meta = std::fs::metadata(s).map_err(|e| format!("{}: {e}", s.display()))?;
             if meta.is_file() {
-                open_image(s, &mut images, &mut discs, &mut skipped)?;
+                open_image(s, ImageSource::Explicit, &mut images, &mut discs, &mut skipped)?;
                 continue;
             }
+            images_only = false;
             let d = dunce::canonicalize(s).map_err(|e| format!("{}: {e}", s.display()))?;
             let roots = dir_roots(&d);
             let own = is_installed(&d, &roots);
-            let mut imgs: Vec<PathBuf> = std::fs::read_dir(&d)
-                .map_err(|e| format!("{}: {e}", d.display()))?
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_file()
-                        && p.extension()
-                            .is_some_and(|x| IMAGE_EXTS.contains(&x.to_string_lossy().to_lowercase().as_str()))
-                })
-                .collect();
-            // a folder of disc folders (`X-Files-DE/disk1/*.iso … disk7/*.iso`): the images one level down, as the
-            // scan next to the program finds them
-            if roots.is_empty() && imgs.is_empty() {
-                imgs = sub_images(&d);
-            }
-            imgs.sort();
+            let imgs = image_files(&d, roots.is_empty())?;
             if roots.is_empty() && imgs.is_empty() {
                 return Err(format!(
                     "{}: no game files (XFiles.hdb) and no disc images (.iso / .mdf / .bin / .img) here or in its \
@@ -248,21 +258,34 @@ impl DataSet {
                     discs.push(((prio(&rel), label.clone(), 1000 + si, depth(&rel)), Layer::Dir(r)));
                 }
             }
-            // a folder of disc images: the images only (its sub-folders are not searched)
             for p in imgs {
-                // a file with an image extension that is not an ISO 9660 image (a .bin of another kind) is skipped
                 if crate::iso::is_image(&p) {
-                    open_image(&p, &mut images, &mut discs, &mut skipped)?;
+                    open_image(&p, ImageSource::Folder, &mut images, &mut discs, &mut skipped)?;
                 }
             }
         }
+        let mut sources = sources.to_vec();
+        let selected = images.len();
+        if discover && images_only && (1..7).contains(&selected) && images.iter().all(|i| cd_number(i).is_some()) {
+            // Search only the selected directory, never its parent. Explicit paths
+            // across several directories remain a manual selection.
+            let dir = images[0].path.parent().unwrap();
+            if images.iter().all(|i| i.path.parent() == Some(dir)) {
+                let neighbours = image_files(dir, false).unwrap_or_default();
+                for p in neighbours {
+                    open_image(&p, ImageSource::Sibling, &mut images, &mut discs, &mut skipped)?;
+                }
+                sources.extend(images[selected..].iter().map(|img| img.path.clone()));
+            }
+        }
+        check_editions(&images)?;
         discs.sort_by(|a, b| a.0.cmp(&b.0));
         let mut layers = installed;
         layers.extend(discs.into_iter().map(|x| x.1));
         if layers.is_empty() {
             return Err(format!("{}: no game files found", root.display()));
         }
-        Ok(DataSet { root, layers, images, skipped, sources: sources.to_vec() })
+        Ok(DataSet { root, layers, images, skipped, sources })
     }
 
     fn hits(&self, rel: &Path) -> Vec<Hit> {
@@ -420,6 +443,24 @@ impl DataSet {
         self.layers.iter().map(Layer::describe).collect()
     }
 
+    /// Only retail CDs need a player-facing warning. A DVD may share the CD 1 volume label.
+    pub fn cd_warning(&self) -> Option<String> {
+        if !self.images.iter().any(|img| cd_number(img).is_some()) {
+            return None;
+        }
+        let missing: Vec<_> = (1..=7).filter(|n| !self.is_file(Path::new(&format!("NAV{n}.NMV")))).collect();
+        if missing.is_empty() {
+            return None;
+        }
+        let numbers = missing.iter().map(u8::to_string).collect::<Vec<_>>().join(", ");
+        let effect = if missing.contains(&1) {
+            "Disc 1 contains the game database and is required to start."
+        } else {
+            "Scenes on those discs will be unavailable."
+        };
+        Some(format!("Missing CD(s): {numbers}. {effect}\nChoose the folder containing all seven images of the same edition."))
+    }
+
     /// Problems with the merged data: (fatal, message). Fatal = the game cannot start (no HDB / GAM). When an
     /// essential file is missing and a disc holds an installer archive (`*.CAB`), the message says so.
     pub fn check(&self) -> Vec<(bool, String)> {
@@ -439,23 +480,8 @@ impl DataSet {
             };
             out.push((fatal, format!("{f} ({what}) not found in the game data{hint}")));
         }
-        // each CD of a set holds its own bank of navigation movies at its root (NAV1.NMV on disc 1 … NAV7.NMV on
-        // disc 7): one missing means that disc was not given, and the scenes filmed on it would stay black (checked
-        // only when discs are read; an installed folder is taken as it is)
-        let missing: Vec<u32> = (1..=7)
-            .filter(|n| !self.images.is_empty() && !self.is_file(Path::new(&format!("NAV{n}.NMV"))))
-            .collect();
-        if !missing.is_empty() {
-            let list = |f: &dyn Fn(u32) -> String| missing.iter().map(|&n| f(n)).collect::<Vec<_>>().join(", ");
-            out.push((
-                false,
-                format!(
-                    "{} not found: the movies of disc(s) {} are missing (those scenes stay black) — give every disc's \
-                     image, e.g. --data CD1.iso … --data CD7.iso",
-                    list(&|n| format!("NAV{n}.NMV")),
-                    list(&|n| n.to_string())
-                ),
-            ));
+        if let Some(message) = self.cd_warning() {
+            out.push((false, message));
         }
         out
     }
@@ -637,20 +663,93 @@ fn iso_roots(img: &Image) -> Vec<(usize, String)> {
     out
 }
 
-/// The disc image files in the direct sub-folders of `d` (hidden folders left out).
-fn sub_images(d: &Path) -> Vec<PathBuf> {
-    let is_img = |p: &Path| {
-        p.is_file() && p.extension().is_some_and(|x| IMAGE_EXTS.contains(&x.to_string_lossy().to_lowercase().as_str()))
-    };
-    let mut out = Vec::new();
-    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().starts_with('.') || !e.path().is_dir() {
-            continue;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImageSource {
+    Explicit,
+    Folder,
+    Sibling,
+}
+
+/// Retail CDs have one NAV bank at the root. Disc 1 also carries the database.
+/// The DVD labelled XFILES1 has language directories instead.
+fn cd_number(img: &Image) -> Option<u8> {
+    let [digit @ b'1'..=b'7'] = img.label.strip_prefix("XFILES")?.as_bytes() else { return None };
+    let n = digit - b'0';
+    let root = img.root();
+    let bank = img.child(root, &format!("NAV{n}.NMV"))?;
+    if img.node(bank).is_dir || img.node(root).children.iter().any(|&i| {
+        let name = img.node(i).name.as_bytes();
+        i != bank && name.len() == 8 && name[..3].eq_ignore_ascii_case(b"NAV")
+            && name[3].is_ascii_digit() && name[4..].eq_ignore_ascii_case(b".NMV")
+    }) {
+        return None;
+    }
+    if n == 1 {
+        let dir = img.child(root, "MININST")?;
+        for file in ["XFiles.hdb", "XFiles.gam"] {
+            if img.node(img.child(dir, file)?).is_dir {
+                return None;
+            }
         }
-        out.extend(std::fs::read_dir(e.path()).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| is_img(p)));
+    }
+    Some(n)
+}
+
+/// Labels are shared by localized editions. Language tags can veto a merge,
+/// but a filename alone never establishes that an image is a game CD.
+fn edition(path: &Path) -> Option<&'static str> {
+    let stem = path.file_stem()?.to_str()?;
+    let parent = path.parent().and_then(Path::file_name).and_then(|s| s.to_str());
+    std::iter::once(stem).chain(parent).flat_map(|s| s.split(|c: char| !c.is_ascii_alphanumeric()))
+        .find_map(|s| match s.to_ascii_lowercase().as_str() {
+            "de" | "deu" | "ger" | "german" | "deutsch" => Some("German"),
+            "en" | "eng" | "english" => Some("English"),
+            "fr" | "fra" | "fre" | "french" | "francais" => Some("French"),
+            "ru" | "rus" | "russian" => Some("Russian"),
+            _ => None,
+        })
+}
+
+fn check_editions(images: &[Arc<Image>]) -> Result<(), String> {
+    if images.len() < 2 {
+        return Ok(());
+    }
+    let mut slots = [false; 7];
+    let mut language = None;
+    for img in images {
+        let Some(n) = cd_number(img) else {
+            return Err("Several game images found outside a single CD set. Choose one DVD or a folder with only one edition.".into());
+        };
+        if std::mem::replace(&mut slots[n as usize - 1], true) {
+            return Err(format!("More than one image for disc {n}. Put each edition in a separate folder and choose one set."));
+        }
+        if let Some(lang) = edition(&img.path) {
+            if let Some(other) = language {
+                if lang != other {
+                    return Err(format!("Found both {other} and {lang} CDs. Choose a folder with only one edition."));
+                }
+            }
+            language = Some(lang);
+        }
+    }
+    Ok(())
+}
+
+/// A selected folder may contain loose images and one subfolder per disc.
+/// A single selected file only opts in to its immediate neighbours.
+fn image_files(dir: &Path, nested: bool) -> Result<Vec<PathBuf>, String> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
+        let path = entry.path();
+        if kind.is_file() && path.extension().is_some_and(|x| IMAGE_EXTS.contains(&lower(x).as_str())) {
+            out.push(path);
+        } else if nested && kind.is_dir() && !entry.file_name().to_string_lossy().starts_with('.') {
+            out.extend(image_files(&path, false)?);
+        }
     }
     out.sort();
-    out
+    Ok(out)
 }
 
 /// The game roots of a real directory (canonical paths), the directory itself first when it is one.
@@ -809,6 +908,9 @@ pub fn data_root_lang(sources: &[PathBuf], lang: Option<&str>, log: &mut dyn FnM
         return Ok(sources[0].clone());
     }
     let ds = DataSet::open_lang(sources, lang)?;
+    for extra in &ds.sources[sources.len()..] {
+        log(format!("found neighbouring CD image {}", extra.display()));
+    }
     if !install() {
         return Err("disc images: another file backend is installed".into());
     }
@@ -837,6 +939,9 @@ pub fn data_root_lang(sources: &[PathBuf], lang: Option<&str>, log: &mut dyn FnM
         }
     }
     if !fatal.is_empty() {
+        if let Some(message) = ds.cd_warning() {
+            fatal.insert(0, message);
+        }
         return Err(fatal.join("; "));
     }
     Ok(ds.root.clone())

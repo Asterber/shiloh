@@ -35,7 +35,7 @@ distributes nothing of the game.
   fonts exist only inside its installer (`Setup.exe`); Shiloh reads them straight out of the installer archive, in
   memory, so nothing has to be installed first and nothing is written next to the image. The files it gets are
   identical to an installed Russian 1.00 copy. Checked without a window: the main menu and New Game with the opening.
-- The German retail release on 7 CDs (hybrid Mac/PC discs) runs from its images: give all seven, or the folder that
+- The German retail release on 7 CDs (hybrid Mac/PC discs) runs from its images: pick any CD or the folder that
   holds them (one sub-folder per disc is fine). Its program is another build (1.00.19); Shiloh reads that build's
   tables too, so New Game, the computer, phone, cheats and e-mail replies work as on the other releases. German is the
   only language there. The German movies have no subtitles of their own: Settings offers English subtitles only if
@@ -101,7 +101,7 @@ Starting `xf.exe` from Explorer opens only the game window. The latest launch lo
 Starting the game:
 
 1. Unpack the archive and double-click `xf` (`xf.exe` on Windows). The first time, it asks for your copy of the
-   game: choose the disc image (select every disc of a multi-disc set) or the game folder. The choice is
+   game: choose the game folder, a DVD image or any CD image. Keep the CDs of one edition together. The choice is
    remembered, so after that a double-click starts the game.
 2. Or put the disc image(s) or the installed game folder next to `xf` (or in a folder beside it): it finds them
    there by itself, the English DVD Edition first when there are several copies.

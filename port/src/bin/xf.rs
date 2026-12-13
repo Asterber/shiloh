@@ -354,7 +354,8 @@ fn find_data(a: &mut Args) {
     let headless = a.frames.is_some() || a.dump.is_some();
     let all_paths = std::env::args().skip(1).all(|x| !x.starts_with('-') || x.starts_with("-psn_"));
     let detached = PLAYER.load(std::sync::atomic::Ordering::Relaxed);
-    PLAYER.store(!headless && (all_paths || detached), std::sync::atomic::Ordering::Relaxed);
+    let launcher = std::env::var_os("RECOMPLAUNCHER").is_some();
+    PLAYER.store(!headless && (all_paths || detached || launcher), std::sync::atomic::Ordering::Relaxed);
     // headless runs never read the settings file (H1750)
     let cfg = if headless || a.no_config { None } else { a.config.clone().or_else(xf::front::settings::config_path) };
     let search = Search {
@@ -383,6 +384,12 @@ fn find_data(a: &mut Args) {
         }
     };
     eprintln!("xf: game data {} ({}: {})", root.display(), found.origin.what(), found.why);
+    if !headless {
+        if let Some(message) = xf::vfs::find(&root).and_then(|(ds, _)| ds.cd_warning()) {
+            use sdl2::messagebox::{show_simple_message_box, MessageBoxFlag};
+            let _ = show_simple_message_box(MessageBoxFlag::WARNING, "Shiloh", &message, None);
+        }
+    }
     if found.origin.remember() {
         a.remember = cfg.map(|c| (c, found.sources.clone()));
     }
@@ -411,8 +418,8 @@ fn pick_data() -> (PathBuf, xf::locate::Found) {
         ButtonData { flags: MessageBoxButtonFlag::ESCAPEKEY_DEFAULT, button_id: 0, text: "Quit" },
     ];
     let text = "Shiloh needs your copy of The X-Files Game (the game is not included).\n\n\
-        Choose a disc image (.iso, .mdf, .bin, .img; select every disc of a set), or the folder of an installed game \
-        or of your disc images.\n\n\
+        Choose the installed game folder, a DVD image, or the folder with all seven CD images. \
+        If the CDs are together, you can also choose any one of them.\n\n\
         You choose once: the place is remembered. You can also drop the disc image onto the program, put it next to \
         the program, or start it with --data PATH.";
     loop {
@@ -445,7 +452,7 @@ fn pick_data() -> (PathBuf, xf::locate::Found) {
             }
             Err(e) => {
                 eprintln!("xf: {e}");
-                let m = format!("{e}\n\nThat is not The X-Files Game. Please choose again.");
+                let m = format!("{e}\n\nPlease choose again.");
                 let _ = sdl2::messagebox::show_simple_message_box(MessageBoxFlag::WARNING, "Shiloh", &m, None);
             }
         }

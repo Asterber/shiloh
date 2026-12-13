@@ -176,7 +176,7 @@ fn game_images(d: &Path) -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| is_image_name(p) && p.is_file() && crate::iso::is_image(p))
-        .filter(|p| DataSet::open(std::slice::from_ref(p)).is_ok())
+        .filter(|p| DataSet::probe_image(p))
         .collect();
     v.sort();
     v

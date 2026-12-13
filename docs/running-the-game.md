@@ -68,6 +68,10 @@ cargo run --release --bin xf -- --data ../data/InstalledGame --en-data ~/en-dvd/
 cargo run --release --no-default-features --bin xf-serve -- --data ~/XFiles/images --en-data ~/en-dvd/XFILES1.mdf
 ```
 
+For seven CDs, choose the folder containing the images (one level of subfolders is supported) or any one
+image if they are together. Keep editions separate: duplicate disc numbers make the set ambiguous. For
+images in separate locations, pass their paths explicitly. Disc 1 is required to start.
+
 Each tool prints on stderr which file set it reads from which image or folder.
 
 `XF_DATA` / `XF_EN_DATA` take the same, several paths separated by `:` (`;` on Windows); `replay`, `explore`, `e2e`
@@ -107,8 +111,8 @@ and `xf-prep` (`--data`, `--en-subs IMAGE`) read them too.
 - **The German CD set** (7 CDs, volumes `XFILES1` … `XFILES7`): CD 1 holds the game's files as plain files in
   `MININST` (`XFILES.HDB`, `XFILES.GAM`, `XFILES.EXE`, the DLLs, the `.TTR` fonts, `X.PFF`, `XT`, `XS`, `XG`) and
   `MEDINST` (`NAVM.NMV`, part of `XV`); its `DATA1.CAB` (64 KB) holds only the installer's own files. Each CD has
-  its `NAVn.NMV` and movies at the root. Give all seven images (`--data CD1.iso … --data CD7.iso`, or the folder that
-  holds them, also one folder per disc); a missing disc is named at start (its scenes stay black). Its `XFILES.EXE`
+  its `NAVn.NMV` and movies at the root. Pick the folder or one image when they are together. A missing disc is
+  named at start (its scenes stay black). Its `XFILES.EXE`
   (FileVersion 1.00.19) is a third build; the port reads its tables at their own addresses (RE_NOTES H2320), so the
   computer searches, phone, cheats, e-mail replies and the movie kinds work as on RU 1.00 (without them New Game's
   opening stalled, H2324). German is then the only game language; texts are read as cp1252. The German movies carry
